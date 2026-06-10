@@ -219,7 +219,7 @@ def generate_executive_report(df, proj_name, t_date, avg_m, avg_d, figure):
         
     pdf.ln(4)
     
-    # --- FIXED IMAGE INGESTION FOR FPDF ---
+    # --- SAFE IMAGE HANDLING FOR BOTH OLD & NEW FPDF ---
     if len(df) >= 2:
         img_buf = io.BytesIO()
         figure.savefig(img_buf, format='png', dpi=300, bbox_inches='tight')
@@ -230,10 +230,15 @@ def generate_executive_report(df, proj_name, t_date, avg_m, avg_d, figure):
         pdf.cell(190, 5, "LABORATORY MOISTURE-DENSITY SUITE DIAGRAM", ln=True)
         pdf.ln(1)
         
-        # Using direct memory stream correctly via FPDF's internal buffer injection
+        # Temporary file trick to ensure universal compatibility across all server platforms
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.png') as tmp_file:
+            tmp_file.write(img_buf.getvalue())
+            tmp_filename = tmp_file.name
+            
         current_y = pdf.get_y()
-        pdf.image(img_buf, x=50, y=current_y, w=105)
-        pdf.set_y(current_y + 65) # Safely push pointer down past the graph height
+        pdf.image(tmp_filename, x=50, y=current_y, w=105)
+        pdf.set_y(current_y + 65) 
     
     pdf.ln(5) 
     pdf.set_font("Arial", "I", 8)
@@ -253,8 +258,8 @@ def generate_executive_report(df, proj_name, t_date, avg_m, avg_d, figure):
     pdf.cell(20, 4, "")
     pdf.cell(85, 4, "Verified By (Senior Geotechnical Engineer)", ln=True, align="C")
     
-    # Output via Latin-1 byte conversion to avoid Streamlit transmission errors
-    return pdf.output(dest='S').encode('latin-1')
+    # ⚡ UNIVERSAL STREAM FIX: Generates safe output string regardless of version
+    return pdf.output(dest='S')
 
 
 # Action Button in Sidebar
@@ -262,7 +267,14 @@ st.sidebar.markdown("---")
 st.sidebar.subheader("🖨️ Report Actions")
 
 try:
-    pdf_bytes = generate_executive_report(edited_df, project_name, test_date, avg_moisture, avg_density, fig)
+    pdf_output = generate_executive_report(edited_df, project_name, test_date, avg_moisture, avg_density, fig)
+    
+    # Ensuring content is converted to standard byte array format for Streamlit downloader
+    if isinstance(pdf_output, str):
+        pdf_bytes = pdf_output.encode('latin-1')
+    else:
+        pdf_bytes = bytes(pdf_output)
+        
     st.sidebar.download_button(
         label="📥 Download Executive PDF Report",
         data=pdf_bytes,
